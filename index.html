@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LIVE PUZZLE</title>
+    <style>
+        :root {
+            --bg-color: #050505;
+            --primary: #00FF41;
+            --secondary: #008F11;
+            --alert: #FF003C;
+            --ui-font: 'Courier New', 'Roboto Mono', monospace;
+        }
+
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: var(--bg-color);
+            color: var(--primary);
+            font-family: var(--ui-font);
+            overflow: hidden;
+            user-select: none;
+            /* Cyberpunk subtle radial glow */
+            background: radial-gradient(circle at center, #0a110a 0%, #020502 100%);
+        }
+
+        #app-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: inset 0 0 100px rgba(0, 255, 65, 0.1);
+        }
+
+        #webcam_video {
+            display: none;
+        }
+
+        #game_canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            filter: contrast(1.1) brightness(1.1);
+        }
+
+        .scanlines {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom,
+                    rgba(255, 255, 255, 0),
+                    rgba(255, 255, 255, 0) 50%,
+                    rgba(0, 0, 0, 0.3) 50%,
+                    rgba(0, 0, 0, 0.3));
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 15;
+            opacity: 0.6;
+            mix-blend-mode: overlay;
+        }
+
+        /* Ambient scanline animation */
+        .scanlines::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            right: 0;
+            background: rgba(0, 255, 65, 0.05);
+            opacity: 0;
+            z-index: 15;
+            pointer-events: none;
+            animation: flicker 0.15s infinite;
+        }
+
+        @keyframes flicker {
+            0% {
+                opacity: 0.02;
+            }
+
+            50% {
+                opacity: 0.05;
+            }
+
+            100% {
+                opacity: 0.02;
+            }
+        }
+
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 20;
+            padding: 20px;
+            box-sizing: border-box;
+            border: 2px solid rgba(0, 255, 65, 0.2);
+        }
+
+        .hud-element {
+            position: absolute;
+            text-shadow: 0 0 8px var(--primary), 0 0 2px var(--primary);
+            font-size: 1.2rem;
+            font-weight: bold;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        #sys-status {
+            top: 30px;
+            left: 30px;
+        }
+
+        #sys-stats {
+            top: 30px;
+            right: 30px;
+            text-align: right;
+        }
+
+        #coordinates {
+            bottom: 30px;
+            left: 30px;
+            font-size: 1rem;
+            color: var(--secondary);
+            text-shadow: none;
+        }
+
+        #instructions {
+            bottom: 50px;
+            width: 100%;
+            text-align: center;
+            left: 0;
+            font-size: 2rem;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 10px 0;
+            border-top: 1px solid var(--secondary);
+            border-bottom: 1px solid var(--secondary);
+        }
+
+        #warning-box {
+            position: absolute;
+            bottom: 110px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: var(--alert);
+            font-size: 1.5rem;
+            text-shadow: 0 0 10px var(--alert);
+            display: none;
+            background: rgba(255, 0, 60, 0.1);
+            padding: 5px 20px;
+            border: 1px solid var(--alert);
+        }
+
+        #victory-screen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 100;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            backdrop-filter: blur(10px);
+        }
+
+        #victory-screen h1 {
+            font-size: 5rem;
+            color: var(--primary);
+            text-shadow: 0 0 20px var(--primary);
+            margin-bottom: 20px;
+            letter-spacing: 5px;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% {
+                text-shadow: 0 0 10px var(--primary);
+                transform: scale(1);
+            }
+
+            50% {
+                text-shadow: 0 0 30px var(--primary), 0 0 10px white;
+                transform: scale(1.05);
+            }
+
+            100% {
+                text-shadow: 0 0 10px var(--primary);
+                transform: scale(1);
+            }
+        }
+
+        #victory-screen p {
+            font-size: 1.5rem;
+            color: var(--secondary);
+            margin-bottom: 50px;
+        }
+
+        #fullscreen-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 8rem;
+            text-align: center;
+            color: var(--primary);
+            text-shadow: 0 0 20px var(--primary);
+            z-index: 30;
+            pointer-events: none;
+            font-weight: bold;
+        }
+
+        .blink {
+            animation: blinker 1s linear infinite;
+        }
+
+        @keyframes blinker {
+            50% {
+                opacity: 0;
+            }
+        }
+
+        .glitch {
+            animation: glitch 0.3s cubic-bezier(.25, .46, .45, .94) both infinite;
+            color: var(--primary);
+            text-shadow:
+                2px 0 var(--alert),
+                -2px 0 var(--secondary);
+        }
+
+        @keyframes glitch {
+            0% {
+                transform: translate(0)
+            }
+
+            20% {
+                transform: translate(-2px, 2px)
+            }
+
+            40% {
+                transform: translate(-2px, -2px)
+            }
+
+            60% {
+                transform: translate(2px, 2px)
+            }
+
+            80% {
+                transform: translate(2px, -2px)
+            }
+
+            100% {
+                transform: translate(0)
+            }
+        }
+
+        #access-denied {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-color);
+            color: var(--alert);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            text-align: center;
+        }
+
+        #access-denied h1 {
+            font-size: 4rem;
+            text-shadow: 0 0 10px var(--alert);
+            margin-bottom: 20px;
+        }
+
+        #retry-btn {
+            background: transparent;
+            color: var(--alert);
+            border: 2px solid var(--alert);
+            padding: 10px 20px;
+            font-size: 1.5rem;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        #retry-btn:hover {
+            background: var(--alert);
+            color: var(--bg-color);
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app-container">
+        <video id="webcam_video" autoplay playsinline></video>
+        <canvas id="game_canvas"></canvas>
+        <div class="scanlines"></div>
+
+        <div id="hud">
+            <div id="sys-status" class="hud-element blink">SYS.STATUS: <span id="status-text">OFFLINE</span></div>
+            <div id="sys-stats" class="hud-element">CPU: 0%<br>MEM: 0TB</div>
+            <div id="coordinates" class="hud-element">(X: 0.00, Y: 0.00)</div>
+            <div id="instructions" class="hud-element"></div>
+            <div id="warning-box" class="hud-element blink">LOW LIGHT DETECTED / TRACKING UNSTABLE</div>
+            <div id="fullscreen-message" class="hud-element"></div>
+        </div>
+
+        <div id="victory-screen">
+            <h1>CONGRATULATIONS!</h1>
+            <p>SYSTEM ACCESS RESTORED</p>
+        </div>
+
+        <div id="access-denied">
+            <h1>ACCESS DENIED</h1>
+            <button id="retry-btn" onclick="location.reload()">RETRY CONNECTION</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/+esm';
+
+        // 1. JS Constants
+        const CONFIG = {
+            colors: {
+                primary: '#00FF41',
+                secondary: '#008F11',
+                alert: '#FF003C',
+                bg: '#050505',
+                dim: 'rgba(5, 5, 5, 0.4)'
+            },
+            pinch: {
+                trigger: 0.05,
+                release: 0.06
+            },
+            grid: 3
+        };
+
+        const STATES = {
+            INIT: 'INIT',
+            IDLE: 'IDLE',
+            CALIBRATION: 'CALIBRATION',
+            COUNTDOWN: 'COUNTDOWN',
+            PUZZLE: 'PUZZLE',
+            VICTORY: 'VICTORY'
+        };
+
+        const STATE_MESSAGES = {
+            [STATES.INIT]: 'BOOTING NEURAL NET...',
+            [STATES.IDLE]: 'RAISE HAND TO START',
+            [STATES.CALIBRATION]: 'ALIGN FACE & PINCH TO CAPTURE',
+            [STATES.COUNTDOWN]: 'CAPTURING...',
+            [STATES.PUZZLE]: 'SYSTEM COMPROMISED. REASSEMBLE DATA.',
+            [STATES.VICTORY]: 'PINCH TO PROCEED'
+        };
+
+        // 2. JS State
+        const GameState = {
+            current: STATES.INIT,
+            isPinching: false,
+            cursor: { x: 0, y: 0 },
+            rawCursor: { x: 0, y: 0 }, // Unsmoothed cursor
+            cursorSmoothing: 0.4, // EMA Alpha value (lower = smoother but more lag)
+            lastVideoTime: -1,
+            countdownStart: 0,
+            needCapture: false,
+            draggedTile: null,
+            dragOffset: { x: 0, y: 0 },
+            tiles: [],
+            landmarks: null,
+            handDetected: false,
+            lowLight: false,
+            pinchJustStarted: false,
+            pinchJustEnded: false,
+            particleExplosion: []
+        };
+
+        const video = document.getElementById('webcam_video');
+        const canvas = document.getElementById('game_canvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); // optimize
+        const snapCanvas = window.OffscreenCanvas ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
+        const snapCtx = snapCanvas.getContext('2d', { willReadFrequently: true });
+
+        // Virtual AR Buttons in Victory State
+        const uiButtons = [
+            { id: 'restart', text: 'PLAY AGAIN', x: 0, y: 0, w: 220, h: 60, hover: false },
+            { id: 'close', text: 'CLOSE WINDOW', x: 0, y: 0, w: 220, h: 60, hover: false }
+        ];
+
+        let handLandmarker;
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function getVideoMetrics() {
+            if (!video.videoWidth) return { vw: 0, vh: 0, vx: 0, vy: 0 };
+            const aspectVideo = video.videoWidth / video.videoHeight;
+            const aspectCanvas = canvas.width / canvas.height;
+            let vw, vh, vx, vy;
+            if (aspectCanvas > aspectVideo) {
+                vh = canvas.height;
+                vw = vh * aspectVideo;
+                vx = (canvas.width - vw) / 2;
+                vy = 0;
+            } else {
+                vw = canvas.width;
+                vh = vw / aspectVideo;
+                vx = 0;
+                vy = (canvas.height - vh) / 2;
+            }
+            return { vw, vh, vx, vy };
+        }
+
+        // 3. Vision Module Initialization
+        async function initializeVision() {
+            document.getElementById('instructions').innerText = STATE_MESSAGES[GameState.current];
+            document.getElementById('status-text').innerText = 'BOOTING...';
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }
+                });
+                video.srcObject = stream;
+
+                video.onloadeddata = async () => {
+                    video.play();
+                    try {
+                        const vision = await FilesetResolver.forVisionTasks(
+                            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm"
+                        );
+                        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                            baseOptions: {
+                                modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+                                delegate: "GPU"
+                            },
+                            runningMode: "VIDEO",
+                            numHands: 1
+                        });
+
+                        GameState.current = STATES.IDLE;
+                        requestAnimationFrame(animate);
+
+                    } catch (e) {
+                        console.error("Landmarker load failed:", e);
+                        document.getElementById('status-text').innerText = "ERROR: NEURAL NET FAILED";
+                        document.getElementById('status-text').classList.remove('blink');
+                        document.getElementById('status-text').style.color = CONFIG.colors.alert;
+                    }
+                };
+            } catch (err) {
+                console.error("Camera access denied:", err);
+                document.getElementById('access-denied').style.display = 'flex';
+                document.getElementById('hud').style.display = 'none';
+            }
+        }
+
+        // 4. GUI/HUD Updates
+        function updateHUD() {
+            document.getElementById('status-text').innerText = (GameState.current === STATES.VICTORY ? 'SECURE' : 'ONLINE');
+            document.getElementById('status-text').style.color = (GameState.current === STATES.VICTORY ? CONFIG.colors.primary : CONFIG.colors.primary);
+
+            if (Math.random() > 0.8 || GameState.current === STATES.VICTORY) {
+                const cpu = GameState.current === STATES.VICTORY ? 5 : Math.floor(20 + Math.random() * 80);
+                const mem = GameState.current === STATES.VICTORY ? "1.00" : (Math.random() * 10).toFixed(2);
+                document.getElementById('sys-stats').innerHTML = `CPU: ${cpu}%<br>MEM: ${mem}TB`;
+            }
+
+            document.getElementById('coordinates').innerText = `(X: ${(GameState.cursor.x / canvas.width).toFixed(2)}, Y: ${(GameState.cursor.y / canvas.height).toFixed(2)})`;
+
+            document.getElementById('instructions').innerText = STATE_MESSAGES[GameState.current];
+
+            // Low light display
+            document.getElementById('warning-box').style.display = GameState.lowLight ? 'block' : 'none';
+        }
+
+        // 5. Game / Puzzle Module
+        class Tile {
+            constructor(id, r, c, tileSize, imageCanvas) {
+                this.id = id;
+                this.correctPos = { r, c };
+                this.currentPos = { r, c };
+                this.tileSize = tileSize;
+
+                // Copy the cropped section to an offscreen canvas
+                if (window.OffscreenCanvas) {
+                    this.canvas = new OffscreenCanvas(tileSize, tileSize);
+                } else {
+                    this.canvas = document.createElement('canvas');
+                    this.canvas.width = tileSize;
+                    this.canvas.height = tileSize;
+                }
+                const tctx = this.canvas.getContext('2d');
+                tctx.drawImage(imageCanvas, c * tileSize, r * tileSize, tileSize, tileSize, 0, 0, tileSize, tileSize);
+            }
+        }
+
+        function captureAndSlice(boxX, boxY, boxSize) {
+            snapCanvas.width = boxSize;
+            snapCanvas.height = boxSize;
+
+            // Grab the video from the screen context. 
+            // It has been drawn mirrored already, so it's a direct copy
+            snapCtx.drawImage(canvas, boxX, boxY, boxSize, boxSize, 0, 0, boxSize, boxSize);
+
+            let tileSize = boxSize / CONFIG.grid;
+            GameState.tiles = [];
+            let id = 0;
+            for (let r = 0; r < CONFIG.grid; r++) {
+                for (let c = 0; c < CONFIG.grid; c++) {
+                    GameState.tiles.push(new Tile(id++, r, c, tileSize, snapCanvas));
+                }
+            }
+
+            // Fisher-Yates shuffle current positions
+            let positions = [];
+            for (let r = 0; r < CONFIG.grid; r++) {
+                for (let c = 0; c < CONFIG.grid; c++) positions.push({ r, c });
+            }
+            for (let i = positions.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [positions[i], positions[j]] = [positions[j], positions[i]];
+            }
+
+            GameState.tiles.forEach((tile, index) => {
+                tile.currentPos = positions[index];
+            });
+        }
+
+        function checkVictory() {
+            let win = GameState.tiles.every(t => t.currentPos.r === t.correctPos.r && t.currentPos.c === t.correctPos.c);
+            if (win && GameState.current !== STATES.VICTORY) {
+                GameState.current = STATES.VICTORY;
+                createExplosion();
+            }
+        }
+
+        function createExplosion() {
+            for (let i = 0; i < 50; i++) {
+                GameState.particleExplosion.push({
+                    x: canvas.width / 2,
+                    y: canvas.height / 2,
+                    vx: (Math.random() - 0.5) * 20,
+                    vy: (Math.random() - 0.5) * 20,
+                    life: 1.0,
+                    color: Math.random() > 0.5 ? CONFIG.colors.primary : CONFIG.colors.secondary
+                });
+            }
+        }
+
+        // 6. Main Loop
+        function animate() {
+            const { vw, vh, vx, vy } = getVideoMetrics();
+            if (vw === 0) {
+                requestAnimationFrame(animate);
+                return;
+            }
+
+            // A. Computer Vision Update
+            let now = performance.now();
+            if (video.currentTime !== GameState.lastVideoTime && handLandmarker) {
+                GameState.lastVideoTime = video.currentTime;
+                let results = handLandmarker.detectForVideo(video, now);
+
+                GameState.landmarks = results.landmarks?.length > 0 ? results.landmarks[0] : null;
+                GameState.handDetected = GameState.landmarks !== null;
+
+                if (GameState.handDetected && results.handednesses?.length > 0) {
+                    GameState.lowLight = results.handednesses[0][0].score < 0.5;
+                } else {
+                    GameState.lowLight = false;
+                }
+            }
+
+            ctx.fillStyle = CONFIG.colors.bg;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // B. Draw Mirrored Video (Only if not in puzzle/victory state)
+            if (GameState.current !== STATES.PUZZLE && GameState.current !== STATES.VICTORY) {
+                ctx.save();
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+                ctx.drawImage(video, vx, vy, vw, vh);
+                ctx.restore();
+            }
+
+            // Box dimensions configuration
+            const boxSize = Math.min(300, canvas.width * 0.8);
+            const boxX = (canvas.width - boxSize) / 2;
+            const boxY = (canvas.height - boxSize) / 2;
+
+            // Capture the clean video frame before applying GUI overlays
+            if (GameState.needCapture) {
+                // If it was time to capture, we need to guarantee the frame is drawn once for the grab,
+                // even though we might be hiding the continuous video feed right after
+                ctx.save();
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+                ctx.drawImage(video, vx, vy, vw, vh);
+                ctx.restore();
+
+                captureAndSlice(boxX, boxY, boxSize);
+
+                // Clear the canvas back to black immediately after capture so it doesn't flash
+                ctx.fillStyle = CONFIG.colors.bg;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                GameState.needCapture = false;
+                GameState.current = STATES.PUZZLE;
+            }
+
+            // Add dim overlay to emphasize interface (only when tracking video)
+            if (GameState.current !== STATES.PUZZLE && GameState.current !== STATES.VICTORY) {
+                ctx.fillStyle = CONFIG.colors.dim;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            // C. Input Processing (Pinch)
+            GameState.pinchJustStarted = false;
+            GameState.pinchJustEnded = false;
+
+            if (GameState.handDetected) {
+                const lm = GameState.landmarks;
+                const indexT = lm[8]; // Index tip
+                const thumbT = lm[4]; // Thumb tip
+
+                // Euclidean distance in normalized coordinate space
+                const dx = indexT.x - thumbT.x;
+                const dy = indexT.y - thumbT.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                let isPinchingNow = GameState.isPinching;
+                if (dist < CONFIG.pinch.trigger) {
+                    isPinchingNow = true;
+                } else if (dist > CONFIG.pinch.release) {
+                    isPinchingNow = false;
+                }
+
+                if (!GameState.isPinching && isPinchingNow) GameState.pinchJustStarted = true;
+                if (GameState.isPinching && !isPinchingNow) GameState.pinchJustEnded = true;
+
+                GameState.isPinching = isPinchingNow;
+
+                // Cursor midpoint calculations
+                const midX = (indexT.x + thumbT.x) / 2;
+                const midY = (indexT.y + thumbT.y) / 2;
+
+                // Mirror mapping for cursor position to align with mirrored video
+                GameState.rawCursor.x = vx + (1 - midX) * vw;
+                GameState.rawCursor.y = vy + midY * vh;
+
+                // Apply Exponential Moving Average (EMA) smoothing to eliminate jitter
+                GameState.cursor.x += (GameState.rawCursor.x - GameState.cursor.x) * GameState.cursorSmoothing;
+                GameState.cursor.y += (GameState.rawCursor.y - GameState.cursor.y) * GameState.cursorSmoothing;
+
+            } else {
+                GameState.isPinching = false;
+            }
+
+            // D. State Machine Logic & Input Handling
+            if (GameState.current === STATES.IDLE) {
+                if (GameState.handDetected) {
+                    GameState.current = STATES.CALIBRATION;
+                }
+            } else if (GameState.current === STATES.CALIBRATION) {
+                if (!GameState.handDetected) {
+                    GameState.current = STATES.IDLE;
+                } else if (GameState.pinchJustStarted) {
+                    GameState.current = STATES.COUNTDOWN;
+                    GameState.countdownStart = Date.now();
+                }
+            } else if (GameState.current === STATES.COUNTDOWN) {
+                let diff = Date.now() - GameState.countdownStart;
+                let count = Math.ceil((3000 - diff) / 1000);
+
+                let countEl = document.getElementById('fullscreen-message');
+                if (count > 0) {
+                    countEl.innerText = count;
+                } else {
+                    countEl.innerText = '';
+                    GameState.needCapture = true; // Handled next frame before overlay
+                }
+            } else if (GameState.current === STATES.PUZZLE) {
+                const tileSize = boxSize / 3;
+
+                if (GameState.pinchJustStarted && !GameState.draggedTile) {
+                    // Start drag if cursor is over a tile
+                    for (let tile of GameState.tiles) {
+                        let tx = boxX + tile.currentPos.c * tileSize;
+                        let ty = boxY + tile.currentPos.r * tileSize;
+                        if (GameState.cursor.x >= tx && GameState.cursor.x <= tx + tileSize &&
+                            GameState.cursor.y >= ty && GameState.cursor.y <= ty + tileSize) {
+                            GameState.draggedTile = tile;
+                            GameState.dragOffset.x = GameState.cursor.x - tx;
+                            GameState.dragOffset.y = GameState.cursor.y - ty;
+                            break;
+                        }
+                    }
+                } else if (GameState.pinchJustEnded && GameState.draggedTile) {
+                    // Drop (Swap Logic)
+                    let droppedCenterX = GameState.cursor.x - GameState.dragOffset.x + tileSize / 2;
+                    let droppedCenterY = GameState.cursor.y - GameState.dragOffset.y + tileSize / 2;
+
+                    let targetC = Math.floor((droppedCenterX - boxX) / tileSize);
+                    let targetR = Math.floor((droppedCenterY - boxY) / tileSize);
+
+                    // Clamp
+                    targetC = Math.max(0, Math.min(CONFIG.grid - 1, targetC));
+                    targetR = Math.max(0, Math.min(CONFIG.grid - 1, targetR));
+
+                    let tileA = GameState.draggedTile;
+                    let tileB = GameState.tiles.find(t => t.currentPos.r === targetR && t.currentPos.c === targetC);
+
+                    if (tileB && tileB !== tileA) {
+                        // Swap
+                        let oldPos = { r: tileA.currentPos.r, c: tileA.currentPos.c };
+                        tileA.currentPos = { r: tileB.currentPos.r, c: tileB.currentPos.c };
+                        tileB.currentPos = oldPos;
+                    }
+
+                    GameState.draggedTile = null;
+                    checkVictory();
+                }
+            } else if (GameState.current === STATES.VICTORY) {
+                // Update Button Hover States
+                const bx1 = canvas.width / 2 - 250;
+                const bx2 = canvas.width / 2 + 30;
+                const by = canvas.height / 2 + 100;
+
+                uiButtons[0].x = bx1; uiButtons[0].y = by;
+                uiButtons[1].x = bx2; uiButtons[1].y = by;
+
+                uiButtons.forEach(btn => {
+                    btn.hover = (GameState.cursor.x >= btn.x && GameState.cursor.x <= btn.x + btn.w &&
+                        GameState.cursor.y >= btn.y && GameState.cursor.y <= btn.y + btn.h);
+                });
+
+                if (GameState.pinchJustStarted) {
+                    if (uiButtons[0].hover) {
+                        // Restart game
+                        GameState.current = STATES.IDLE;
+                        GameState.tiles = [];
+                        GameState.particleExplosion = [];
+                        document.getElementById('victory-screen').style.display = 'none';
+                    } else if (uiButtons[1].hover) {
+                        // Close Window
+                        window.close();
+                        // Fallback if window.close doesn't work (most browsers block it if not opened by script)
+                        document.body.innerHTML = "<h1 style='color:#FF003C; text-align:center; margin-top: 20%; font-family:var(--ui-font); font-size:4rem; text-shadow:0 0 20px #FF003C;'>WINDOW CLOSED.</h1><p style='color:#00FF41; text-align:center; font-family:var(--ui-font); opacity: 0.8; font-size: 1.2rem; margin-top: 10px;'>You may close this tab from your browser securely.</p>";
+                    }
+                }
+            }
+
+            // E. Render Scene Elements
+
+            // Draw Target Bounding Box
+            if (GameState.current === STATES.CALIBRATION || GameState.current === STATES.COUNTDOWN) {
+                ctx.strokeStyle = CONFIG.colors.primary;
+                ctx.lineWidth = 2;
+                ctx.setLineDash([15, 15]);
+                ctx.strokeRect(boxX, boxY, boxSize, boxSize);
+                ctx.setLineDash([]);
+
+                // Add corner markers
+                ctx.lineWidth = 4;
+                const L = 30; // length of corner marks
+                ctx.beginPath();
+                // TL
+                ctx.moveTo(boxX, boxY + L); ctx.lineTo(boxX, boxY); ctx.lineTo(boxX + L, boxY);
+                // TR
+                ctx.moveTo(boxX + boxSize - L, boxY); ctx.lineTo(boxX + boxSize, boxY); ctx.lineTo(boxX + boxSize, boxY + L);
+                // BL
+                ctx.moveTo(boxX, boxY + boxSize - L); ctx.lineTo(boxX, boxY + boxSize); ctx.lineTo(boxX + L, boxY + boxSize);
+                // BR
+                ctx.moveTo(boxX + boxSize - L, boxY + boxSize); ctx.lineTo(boxX + boxSize, boxY + boxSize); ctx.lineTo(boxX + boxSize, boxY + boxSize - L);
+                ctx.stroke();
+            }
+
+            // Draw Tiles (Only during PUZZLE, not during VICTORY overlay)
+            if (GameState.current === STATES.PUZZLE) {
+                const tileSize = boxSize / CONFIG.grid;
+
+                // Draw grid lines
+                ctx.strokeStyle = CONFIG.colors.secondary + "80"; // 50% opacity
+                ctx.lineWidth = 2;
+                ctx.strokeRect(boxX, boxY, boxSize, boxSize);
+
+                // Inner grid lines
+                ctx.beginPath();
+                for (let i = 1; i < CONFIG.grid; i++) {
+                    ctx.moveTo(boxX + i * tileSize, boxY); ctx.lineTo(boxX + i * tileSize, boxY + boxSize);
+                    ctx.moveTo(boxX, boxY + i * tileSize); ctx.lineTo(boxX + boxSize, boxY + i * tileSize);
+                }
+                ctx.stroke();
+
+                // Draw standard (not dragged) tiles
+                GameState.tiles.forEach(tile => {
+                    if (tile !== GameState.draggedTile) {
+                        let tx = boxX + tile.currentPos.c * tileSize;
+                        let ty = boxY + tile.currentPos.r * tileSize;
+
+                        // Cyberpunk gap styling
+                        const gap = 4;
+                        const drawSize = tileSize - (gap * 2);
+                        const drawX = tx + gap;
+                        const drawY = ty + gap;
+
+                        // Interaction hover highlight
+                        if (GameState.current === STATES.PUZZLE && !GameState.draggedTile && !GameState.isPinching) {
+                            if (GameState.cursor.x >= tx && GameState.cursor.x <= tx + tileSize &&
+                                GameState.cursor.y >= ty && GameState.cursor.y <= ty + tileSize) {
+                                ctx.fillStyle = CONFIG.colors.primary + "33"; // 20% opacity
+                                ctx.fillRect(tx, ty, tileSize, tileSize);
+                                ctx.strokeStyle = CONFIG.colors.primary;
+                                ctx.lineWidth = 2;
+                                ctx.strokeRect(drawX, drawY, drawSize, drawSize);
+                            }
+                        }
+
+                        ctx.shadowColor = CONFIG.colors.bg;
+                        ctx.shadowBlur = 10;
+                        ctx.drawImage(tile.canvas, drawX, drawY, drawSize, drawSize);
+                        ctx.shadowBlur = 0;
+
+                        // Correct position hint
+                        if (tile.currentPos.r === tile.correctPos.r && tile.currentPos.c === tile.correctPos.c && GameState.current === STATES.PUZZLE) {
+                            ctx.strokeStyle = CONFIG.colors.primary;
+                            ctx.lineWidth = 4;
+                            ctx.strokeRect(drawX, drawY, drawSize, drawSize);
+                        }
+                    }
+                });
+
+                // Draw dragged tile on top
+                if (GameState.draggedTile && GameState.current === STATES.PUZZLE) {
+                    let tx = GameState.cursor.x - GameState.dragOffset.x;
+                    let ty = GameState.cursor.y - GameState.dragOffset.y;
+
+                    // Visually change the size of the square being held
+                    let scale = 1.1;
+                    let scaledSize = tileSize * scale;
+                    tx -= (scaledSize - tileSize) / 2;
+                    ty -= (scaledSize - tileSize) / 2;
+
+                    ctx.shadowColor = CONFIG.colors.primary;
+                    ctx.shadowBlur = 15;
+                    ctx.drawImage(GameState.draggedTile.canvas, tx, ty, scaledSize, scaledSize);
+                    ctx.strokeStyle = CONFIG.colors.primary;
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(tx, ty, scaledSize, scaledSize);
+                    ctx.shadowBlur = 0; // reset
+                }
+            }
+
+            // Render Particle Explosion Effect for Victory
+            if (GameState.current === STATES.VICTORY) {
+                // Draw Virtual Interactive Buttons
+                ctx.font = "bold 1.2rem var(--ui-font)";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+
+                uiButtons.forEach(btn => {
+                    if (btn.hover) {
+                        ctx.fillStyle = CONFIG.colors.primary;
+                        ctx.shadowColor = CONFIG.colors.primary;
+                        ctx.shadowBlur = 15;
+                        ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+                        ctx.fillStyle = CONFIG.colors.bg;
+                        ctx.shadowBlur = 0;
+                    } else {
+                        ctx.fillStyle = "rgba(0, 255, 65, 0.1)";
+                        ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+                        ctx.strokeStyle = CONFIG.colors.primary;
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
+                        ctx.fillStyle = CONFIG.colors.primary;
+                    }
+                    ctx.fillText(btn.text, btn.x + btn.w / 2, btn.y + btn.h / 2);
+                });
+            }
+
+            if (GameState.particleExplosion.length > 0) {
+                for (let i = GameState.particleExplosion.length - 1; i >= 0; i--) {
+                    let p = GameState.particleExplosion[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.life -= 0.02;
+                    if (p.life <= 0) {
+                        GameState.particleExplosion.splice(i, 1);
+                        continue;
+                    }
+                    ctx.fillStyle = p.color;
+                    ctx.globalAlpha = p.life;
+                    ctx.fillRect(p.x, p.y, 6, 6);
+                }
+                ctx.globalAlpha = 1.0;
+            }
+
+            // F. Draw Hand Skeleton (Nodes & Links)
+            if (GameState.handDetected) {
+                const HAND_CONNECTIONS = [
+                    [0, 1], [1, 2], [2, 3], [3, 4], // Thumb
+                    [0, 5], [5, 6], [6, 7], [7, 8], // Index
+                    [5, 9], [9, 10], [10, 11], [11, 12], // Middle
+                    [9, 13], [13, 14], [14, 15], [15, 16], // Ring
+                    [13, 17], [17, 18], [18, 19], [19, 20], // Pinky
+                    [0, 17] // Palm Base
+                ];
+
+                const currentColor = GameState.isPinching ? CONFIG.colors.alert : CONFIG.colors.primary;
+                ctx.strokeStyle = currentColor;
+                ctx.fillStyle = currentColor;
+
+                const getScreenPos = (lm) => {
+                    return { x: vx + (1 - lm.x) * vw, y: vy + lm.y * vh };
+                };
+
+                // Draw Lines (Links)
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                HAND_CONNECTIONS.forEach(([i, j]) => {
+                    let p1 = getScreenPos(GameState.landmarks[i]);
+                    let p2 = getScreenPos(GameState.landmarks[j]);
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                });
+                ctx.stroke();
+
+                // Draw Dots (Nodes)
+                GameState.landmarks.forEach((lm, i) => {
+                    let pos = getScreenPos(lm);
+                    let r = (i === 4 || i === 8) ? 8 : 4; // Thumb and index tips larger
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, r, 0, 2 * Math.PI);
+                    ctx.fill();
+                });
+
+                // Draw Virtual Cursor Target Indicator
+                if (GameState.current === STATES.PUZZLE || GameState.current === STATES.VICTORY) {
+                    // Draw outer ring
+                    ctx.beginPath();
+                    ctx.arc(GameState.cursor.x, GameState.cursor.y, 15, 0, 2 * Math.PI);
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = GameState.isPinching ? CONFIG.colors.alert : "rgba(0, 255, 65, 0.7)";
+                    ctx.setLineDash([5, 5]);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // Draw inner core
+                    ctx.beginPath();
+                    ctx.arc(GameState.cursor.x, GameState.cursor.y, 6, 0, 2 * Math.PI);
+                    ctx.shadowColor = ctx.strokeStyle;
+                    ctx.shadowBlur = 10;
+                    ctx.fillStyle = GameState.isPinching ? CONFIG.colors.alert : CONFIG.colors.primary;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            }
+
+            updateHUD();
+            requestAnimationFrame(animate);
+        }
+
+        // ENTRY POINT
+        window.addEventListener('load', initializeVision);
+
+    </script>
+</body>
+
+</html>
