@@ -19,6 +19,12 @@
 |---|---|
 | ![Shuffled puzzle](docs/screenshots/shuffled.jpg) | ![Solved puzzle](docs/screenshots/solved.jpg) |
 
+## Where will a tile land?
+
+The **centre of the tile** selects the destination. Pinch near its centre, move until the tile covers the target square, then open your fingers. Any two tiles can swap, so you can place a corner directly without sliding the other pieces around.
+
+If a tile lands on the edge, bring the tile fully back onto the board before releasing. [The drop logic](index.html) limits off-board coordinates to the nearest row or column. After solving, use **Play Again** for another round.
+
 ## Run it on your computer
 
 Browsers only allow the camera on `https` or `localhost`, so start a small local server instead of double-clicking the file:
